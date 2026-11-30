@@ -120,6 +120,7 @@ This repository documents my day-by-day learning journey, practical exercises, a
 | Day 34 | Spring Security 6, Jakarta Bean Validation DTOs (@Valid) & Stateless JWT Authentication (JJWT 0.12.6) |
 | Day 35 | Order Management, Transactional Checkout (@Transactional), Order History APIs & React Frontend Setup (Axios + Interceptors) |
 | Day 36 | Cloud Deployment & DevOps — Linux Administration, Docker Containerization, Docker Compose, Spring Profiles & Cloud Deployment |
+| Day 37 | Linux System Administration — User & Group Management, File Permissions, SUID/SGID/Sticky Bit, ACLs, Process Monitoring & Networking Commands |
 
 </details>
 
@@ -194,11 +195,9 @@ UPS-Fullstack-Training/
 ├── Day20/
 ├── Day21/
 ├── ...
-├── Day32-PostPresentation-Refinements/
-├── Day33-Pagination-JPQL-ExceptionHandling/
-├── Day34-SpringSecurity-JWT/
 ├── Day35-OrderManagement-React/
 ├── Day36-CloudDeployment-DevOps/
+├── Day37-Linux-Administration/
 │
 └── README.md
 ```
