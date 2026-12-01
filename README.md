@@ -121,6 +121,7 @@ This repository documents my day-by-day learning journey, practical exercises, a
 | Day 35 | Order Management, Transactional Checkout (@Transactional), Order History APIs & React Frontend Setup (Axios + Interceptors) |
 | Day 36 | Cloud Deployment & DevOps — Linux Administration, Docker Containerization, Docker Compose, Spring Profiles & Cloud Deployment |
 | Day 37 | Linux System Administration — User & Group Management, File Permissions, SUID/SGID/Sticky Bit, ACLs, Process Monitoring & Networking Commands |
+| Day 38 | Cloud Networking Essentials — Internet History (Packet-Switching, TCP/IP, WWW), Data Flow, Encapsulation/De-encapsulation & 7-Layer OSI Model |
 
 </details>
 
@@ -196,8 +197,8 @@ UPS-Fullstack-Training/
 ├── Day21/
 ├── ...
 ├── Day35-OrderManagement-React/
-├── Day36-CloudDeployment-DevOps/
 ├── Day37-Linux-Administration/
+├── Day38-CloudNetworking-OSI/
 │
 └── README.md
 ```
