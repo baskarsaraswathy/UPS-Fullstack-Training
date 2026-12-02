@@ -122,6 +122,7 @@ This repository documents my day-by-day learning journey, practical exercises, a
 | Day 36 | Cloud Deployment & DevOps — Linux Administration, Docker Containerization, Docker Compose, Spring Profiles & Cloud Deployment |
 | Day 37 | Linux System Administration — User & Group Management, File Permissions, SUID/SGID/Sticky Bit, ACLs, Process Monitoring & Networking Commands |
 | Day 38 | Cloud Networking Essentials — Internet History (Packet-Switching, TCP/IP, WWW), Data Flow, Encapsulation/De-encapsulation & 7-Layer OSI Model |
+| Day 39 | Project Lendly Backend Architecture — Item Management Workflows, Member Access Controls, Input Checks & Reliable API Responses |
 
 </details>
 
@@ -196,9 +197,9 @@ UPS-Fullstack-Training/
 ├── Day20/
 ├── Day21/
 ├── ...
-├── Day35-OrderManagement-React/
 ├── Day37-Linux-Administration/
 ├── Day38-CloudNetworking-OSI/
+├── Day39-Project-Lendly/
 │
 └── README.md
 ```
