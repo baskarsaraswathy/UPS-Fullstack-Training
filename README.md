@@ -1,4 +1,4 @@
- <div align="center">
+<div align="center">
 
 # 🚀 UPS Fullstack Training
 
@@ -10,10 +10,10 @@
 
 <br><br>
 
-<img src="https://img.shields.io/badge/Training-UPS-00D9FF?style=for-the-badge&logo=github&logoColor=white" alt="UPS Training" />
-<img src="https://img.shields.io/badge/Focus-Full_Stack_Development-7C3AED?style=for-the-badge" alt="Full Stack Development" />
-<img src="https://img.shields.io/badge/Progress-40%2B_Days-22C55E?style=for-the-badge" alt="40+ Days" />
-<img src="https://img.shields.io/badge/Status-Learning_in_Progress-orange?style=for-the-badge" alt="Learning in Progress" />
+<img src="https://img.shields.io/badge/Training-UPS-00D9FF?style=for-the-badge&logo=github&logoColor=white" alt="Training" />
+<img src="https://img.shields.io/badge/Focus-Full_Stack_Development-7C3AED?style=for-the-badge" alt="Focus" />
+<img src="https://img.shields.io/badge/Progress-40%2B_Days-22C55E?style=for-the-badge" alt="Progress" />
+<img src="https://img.shields.io/badge/Status-Learning_in_Progress-orange?style=for-the-badge" alt="Status" />
 
 </div>
 
@@ -79,7 +79,7 @@ Each folder represents the concepts covered during the training, along with sour
 
 </div>
 
-*Progress indicators represent the overall learning journey, not necessarily complete production-level implementation.*
+*Progress indicators represent the overall learning journey and implementation status.*
 
 ---
 
@@ -102,8 +102,6 @@ Each folder represents the concepts covered during the training, along with sour
 ---
 
 ## 📅 Daily Learning Log
-
-This section tracks the technical concepts, practical exercises, and project activities covered during the training.
 
 <details open>
 <summary><strong>🟢 Phase 01 – Java & Programming Foundations (Day 01–Day 12)</strong></summary>
@@ -305,17 +303,17 @@ Suggested screenshots:
 ```text
 UPS-Fullstack-Training/
 │
+├── .github/
+│   └── workflows/
+│       └── github-stats.yml
+│
+├── profile/
+│   ├── stats.svg
+│   └── top-langs.svg
+│
 ├── Day1/
 ├── Day2/
 ├── Day3/
-├── Day4/
-├── Day5/
-│
-├── ...
-│
-├── Day20/
-├── Day21/
-├── Day22/
 ├── ...
 │
 ├── Day38-CloudNetworking-OSI/
@@ -389,17 +387,17 @@ Through this training journey, I have gained practical exposure to:
 
 <div align="center">
 
-<img src="https://github-readme-stats.vercel.app/api?username=baskarsaraswathy&show_icons=true&theme=tokyonight&hide_border=true" width="48%" alt="GitHub Statistics" />
+<img src="./profile/stats.svg" width="48%" alt="GitHub Statistics" />
 
-<img src="https://github-readme-streak-stats.herokuapp.com/?user=baskarsaraswathy&theme=tokyonight&hide_border=true" width="48%" alt="GitHub Streak" />
+<img src="./profile/top-langs.svg" width="48%" alt="Most Used Languages" />
 
-<br>
+<br><br>
 
-<img src="https://github-readme-stats.vercel.app/api/top-langs/?username=baskarsaraswathy&layout=compact&theme=tokyonight&hide_border=true" width="48%" alt="Most Used Languages" />
+<img src="https://streak-stats.demolab.com/?user=baskarsaraswathy&theme=tokyonight&hide_border=true" width="70%" alt="GitHub Streak" />
 
 </div>
 
-*Explore my GitHub profile to see my repositories, projects, and coding journey.*
+*Statistics cards are generated and stored in this repository using GitHub Actions.*
 
 ---
 
