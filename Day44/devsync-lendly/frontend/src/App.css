@@ -1,0 +1,26 @@
+.app-layout {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--page);
+  color: var(--text);
+}
+
+.app-header {
+  padding: 16px 24px;
+  background-color: var(--card);
+  border-bottom: 1px solid var(--border);
+}
+
+.app-main {
+  flex: 1;
+  padding: 24px;
+}
+
+.app-footer {
+  padding: 16px 24px;
+  background-color: var(--card);
+  border-top: 1px solid var(--border);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}

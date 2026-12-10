@@ -1,0 +1,178 @@
+LENDLY CODEBASE ARCHITECTURAL BREAKDOWN (Branch: baskar-updates)
+=================================================================
+
+1. HIGH-LEVEL SYSTEM ARCHITECTURE
+---------------------------------
+Lendly uses a decoupled React SPA + Spring Boot REST API + Supabase (Auth, PostgreSQL, Storage, Realtime) architecture with Razorpay for escrow checkout and Google Gemini Vision for AI condition inspection:
+
+  [React 19 / Vite SPA (frontend/src)]
+     |-- Supabase JS SDK (@supabase/supabase-js)
+     |     |-- Auth (Email/Password, Password Reset, ES256 JWT sessions)
+     |     |-- Storage ("item-images" bucket for listings, pickup, return & claim photos)
+     |     |-- Realtime (postgres_changes on bookings & notifications tables)
+     |-- Razorpay Checkout JS (checkout.razorpay.com/v1/checkout.js)
+     |-- Axios Client (/api/* with Bearer JWT + in-flight dedupe/TTL caching)
+            |
+            v
+  [Spring Boot 4.1.1 / Java 21 REST Backend (backend/src)]
+     |-- SecurityConfig: Stateless OAuth2 Resource Server verifying Supabase ES256 JWTs via JWKS
+     |-- JPA / Hibernate 7 (HikariCP pool -> Supabase Transaction Pooler :6543, prepareThreshold=0)
+     |     |-- OfflineDatabaseFallbackEnvironmentPostProcessor -> H2 PostgreSQL-mode fallback when offline
+     |-- PaymentService -> Razorpay Java SDK (Order creation + HMAC signature verification)
+     |-- AiInspectionService -> Gemini generateContent API (image downscaling/JPEG compression, 90s timeout, fallback)
+     |-- GeocodingService -> Nominatim city autocomplete with 24h cache & per-client rate limiting
+
+
+2. BACKEND MODULES (SPRING BOOT)
+--------------------------------
+
+A. Core Configuration, Security & Error Handling
+- Responsibility: Application startup, offline H2 fallback, Supabase JWT authentication/RBAC, CORS, and uniform JSON error serialization.
+- Key Files:
+  * backend/src/main/java/com/rentalplatform/backend/BackendApplication.java
+    Entrypoint; configures IPv6 preference and boots Spring Boot.
+  * backend/src/main/java/com/rentalplatform/backend/config/OfflineDatabaseFallbackEnvironmentPostProcessor.java
+    Probes TCP reachability to Supabase PostgreSQL before EntityManagerFactory init; swaps in jdbc:h2:mem:lendly_local;MODE=PostgreSQL + schema-h2.sql if SUPABASE_DB_PASSWORD is blank or DB is unreachable.
+  * backend/src/main/resources/application.properties & application-h2.properties
+    HikariCP pool (maximum-pool-size=6), ddl-auto=validate, open-in-view=false, async timeout (105000ms), Razorpay/Gemini/Supabase config.
+  * backend/src/main/java/com/rentalplatform/backend/security/SecurityConfig.java
+    Stateless CSRF-disabled resource server configuring NimbusJwtDecoder (ES256 + issuer validator), jwtAuthenticationConverter (resolving ROLE_ADMIN / ROLE_USER from users.role or JWT app_metadata.role), permitting general API routes and locking /api/admin/** to hasRole("ADMIN").
+  * backend/src/main/java/com/rentalplatform/backend/controller/GlobalExceptionHandler.java
+    @RestControllerAdvice translating ResponseStatusException and DataIntegrityViolationException into structured { timestamp, status, error, message, path } responses.
+
+B. Authentication, Users, Profiles & Locations
+- Responsibility: Profile reads/updates, city normalization via Nominatim geocoding, Trust Score calculation, and per-user rental dashboard analytics.
+- Key Classes & Tables:
+  * Controllers: UserController.java, LocationController.java
+  * Services: UserService.java, GeocodingService.java (24h city search cache, 1.05s upstream rate guard, validateAndNormalize)
+  * Entities / Repos: User.java, UserRepository.java (public.users synced from Supabase auth.users via public.handle_new_user() trigger)
+- Main Endpoints:
+  * GET /api/users/{id}, PUT /api/users/{id}
+  * GET /api/users/{id}/trust-score, GET /api/users/{id}/dashboard-stats
+  * GET /api/locations/search?q=...
+
+C. Item Catalog, Categories & Media
+- Responsibility: Creating, updating, browsing, multi-factor filtering (keyword, category, city/placeId, price, trust score, date-window availability, sort), booked time-slot discovery, server-side quotes, soft-deleting/cascade-safe deletion of listings, and item gallery management.
+- Key Classes & Tables:
+  * ItemController.java, ItemService.java, Item.java, ItemRepository.java (public.items)
+  * ItemImageController.java, ItemImageService.java, ItemImage.java, ItemImageRepository.java (public.item_images with ON DELETE CASCADE)
+  * CategoryController.java, CategoryService.java, Category.java, CategoryRepository.java (public.categories)
+- Main Endpoints:
+  * GET /api/items & /api/products, GET /api/items/available (filtered), GET /api/items/search
+  * GET /api/items/{id}, GET /api/items/{id}/booked-slots, GET /api/items/{id}/quote, GET /api/items/owner/{ownerId}
+  * POST /api/items, PUT /api/items/{id}, DELETE /api/items/{id} (blocks if active bookings exist; cleans up or soft-deletes)
+  * POST /api/items/{itemId}/images (JSON URL / param / multipart upload), GET /api/items/{itemId}/images, DELETE /api/items/images/{imageId}
+  * GET/POST /api/categories
+
+D. Rental Bookings, Time-Slot Conflict Guard, Handover & Returns
+- Responsibility: End-to-end booking lifecycle, overlap/duplicate-request prevention, auto-declining competing pending requests upon approval, QR token generation + 2-photo baseline pickup handover, borrower return initiation, automated overtime calculation (15-min grace period + hourly penalty deducted from deposit), clean return settlement, and batched booking enrichment.
+- Key Classes & Tables:
+  * BookingController.java, HandoverController.java, BookingService.java, Booking.java, BookingRepository.java (public.bookings)
+  * ReturnController.java, ReturnService.java, Return.java, ReturnRepository.java (public.returns)
+- Main Endpoints:
+  * POST /api/bookings, GET /api/bookings/{bookingId}, GET /api/bookings/renter/{renterId}, GET /api/bookings/lender/{lenderId}
+  * PUT /api/bookings/{bookingId}/approve, PUT /api/bookings/{bookingId}/status
+  * GET /api/bookings/{id}/qr-token, POST /api/bookings/{id}/verify-pickup
+  * POST /api/returns, GET /api/returns/booking/{bookingId}, PUT /api/bookings/{bookingId}/complete-return
+  * GET /api/bookings/customer-history, GET /api/bookings/analytics/{userId}
+- Booking Status Transitions:
+  REQUESTED -> APPROVED / REJECTED -> CONFIRMED (after payment) -> IN_USE (after QR pickup) -> RETURNED -> COMPLETED (clean settlement) or DAMAGE_CLAIMED (open dispute).
+
+E. Escrow Deposits, Razorpay Payments & Payouts
+- Responsibility: Cost breakdown (subtotal, securityDeposit, 5% serviceFee, optional deliveryFee, 2.5% processingFee), Razorpay Test/Live order creation + dev fallback, HMAC signature verification (Utils.verifyPaymentSignature), holding deposit amounts (depositStatus = HELD -> ON_HOLD / REFUNDED / PARTIALLY_DEDUCTED / FORWARDED_TO_LENDER), direct borrower deposit refund initiation on clean/resolved returns (AUTO-RFD-<bookingId>), and lender/damage payout records.
+- Key Classes & Tables:
+  * PaymentController.java, PaymentService.java, Payment.java, PaymentRepository.java (public.payments)
+  * PayoutService.java, Payout.java, PayoutRepository.java (public.payouts: types LENDER_RENT, LENDER_DAMAGE, BORROWER_DEPOSIT_REFUND; statuses PENDING, SENT, FAILED)
+- Main Endpoints:
+  * POST /api/payments/create-order, POST /api/payments/verify, POST /api/payments
+  * GET /api/payments/booking/{bookingId}, GET /api/payments/quote/{bookingId}
+
+F. Damage Claims & Gemini Vision AI Inspection
+- Responsibility: Async Gemini Vision comparison (CompletableFuture, 90s timeout, image downscaling <= 1024px + JPEG compression, local heuristic fallback) between pickupPhotos and returnPhotos; lender claim creation (transactional deposit hold ON_HOLD + heldDepositAmount), claim evidence additions, withdrawal (PENDING only), and borrower counter-responses (JSON or multipart files supporting multiple field aliases).
+- Key Classes & Tables:
+  * AiInspectionService.java (via ReturnController.aiInspect: POST /api/returns/{id}/ai-inspect)
+  * DamageReportController.java, DamageReportService.java, DamageReport.java, DamageReportRepository.java (public.damage_reports)
+- Main Endpoints & Claim Status Transitions:
+  * POST /api/returns/{id}/ai-inspect (auto-drafts AI_DRAFTED record when damaged)
+  * POST /api/damage-reports (JSON or multipart), POST /api/damage-reports/{id}/evidence, PUT /api/damage-reports/{id}/withdraw, POST /api/damage-reports/{id}/borrower-response (JSON or multipart), GET /api/damage-reports/booking/{bookingId}
+  * Claim statuses: AI_DRAFTED / PENDING -> UNDER_REVIEW (on borrower response or admin action) -> APPROVED / PARTIALLY_APPROVED / REJECTED / WITHDRAWN.
+
+G. Admin Dispute Resolution, Payouts & Reconciliation
+- Responsibility: Admin-only (ROLE_ADMIN) claims queue and detail inspection (batch-loaded without N+1 queries via findAllById and findByBookingIdIn), claim resolution (APPROVED, PARTIALLY_APPROVED, REJECTED), payout listing/settlement (markPayoutSent), platform reconciliation metrics, and immutable audit logging.
+- Key Classes & Tables:
+  * AdminController.java, AdminService.java, AdminAuditLog.java, AdminAuditLogRepository.java (public.admin_audit_logs, public.payouts, public.damage_reports)
+- Main Endpoints:
+  * GET /api/admin/me, GET /api/admin/claims, GET /api/admin/claims/{id}
+  * POST /api/admin/claims/{id}/under-review, POST /api/admin/claims/{id}/resolve
+  * GET /api/admin/payouts, POST /api/admin/payouts/{id}/mark-sent, GET /api/admin/reconciliation
+
+H. Notifications, Mutual Reviews & Trust Score
+- Responsibility: Persisted in-app notification rows for every lifecycle event, 2-way booking reviews (lender<->renter), and dynamic trust_score recalculation (85 baseline, capped [0, 100], factoring completed rentals, on-time vs -5 late-return penalties, damage reports, and review ratings).
+- Key Classes & Tables:
+  * NotificationController.java, NotificationService.java, Notification.java, NotificationRepository.java (public.notifications)
+  * ReviewController.java, ReviewService.java, Review.java, ReviewRepository.java (public.reviews)
+  * TrustScoreService.java
+- Main Endpoints:
+  * GET /api/notifications/recipient/{recipientId}, PUT /api/notifications/{notificationId}/read, PUT /api/notifications/recipient/{recipientId}/read-all
+  * POST /api/reviews, GET /api/reviews/reviewee/{revieweeId}, GET /api/reviews/reviewer/{reviewerId}
+
+
+3. FRONTEND MODULES (REACT)
+---------------------------
+
+A. Contexts, Routing Guards, Realtime Sync & API Layer
+- frontend/src/services/api.js: Axios client (baseURL: "/api", timeout: 20000ms, 105000ms for AI inspection) attaching the Supabase Bearer JWT, uploadImageToStorage(...) to Supabase Storage ("item-images"), and cachedDedupFetch(...) providing in-flight deduplication + TTL caching for user profiles, customer history, bookings, notifications, and admin queues.
+- frontend/src/services/rentalRequestsService.js: Coalesces lender booking fetches with cached item, borrower, review, and customer-history lookups.
+- Contexts & Hooks:
+  * AuthContext.jsx: Tracks user, session, role, isAdmin (users.role / metadata / /api/admin/me fallback) with ref-based duplicate-lookup guards.
+  * ModeContext.jsx: Persists "renting" vs "lending" mode in localStorage (lendly_mode).
+  * NotificationContext.jsx: Subscribes to Supabase Realtime (notifications + bookings) + 20s background poll fallback; computes unreadNotificationsCount, actionableRentalsCount, and actionableRequestsCount (strictly REQUESTED / PENDING, excluding completed/terminal statuses); renders clickable live toast alerts.
+  * useRealtimeSync.js: Reusable Supabase Realtime + window event sync hook across workflow/listing/profile pages.
+- Routing & Guards (AppRoutes.jsx):
+  * ProtectedRoute.jsx: Redirects unauthenticated visitors to /login.
+  * ModeRoute.jsx: Isolates renting routes (/products, /products/:productId, /payment, /my-rentals) from lending routes (/rental-requests, /my-listings, /add-product).
+  * AdminRoute.jsx: Redirects non-admin users away from /admin/**.
+
+B. Borrower Flow (mode === "renting")
+- ProductsPage.jsx: Live debounced search, category chips, city autocomplete (CityAutocomplete.jsx), price/trust-score/time-window availability filters, and sorting via ProductCard.jsx.
+- ProductDetailsPage.jsx: Multi-photo gallery, owner reputation (TrustScoreBadge.jsx), booked slot overlap detection (/booked-slots), live server cost quote (/quote), and rental request creation.
+- PaymentPage.jsx: Fetches order + cost breakdown from POST /api/payments/create-order, opens Razorpay Checkout (checkout.razorpay.com/v1/checkout.js or dev fallback), and calls POST /api/payments/verify before redirecting to /my-rentals.
+- MyRentalsPage.jsx: Displays step progress (BookingStepLine.jsx), QrHandoverModal.jsx for pickup QR display, live overtime preview + up to 4 return photos via ImageCaptureUploader.jsx, OvertimeBanner.jsx, deposit/refund status, borrower claim dispute responses, and lender review submission.
+
+C. Lender Dashboard (mode === "lending")
+- AddProductPage.jsx: Validated item creation form with city selection, dual camera capture (CameraCaptureModal.jsx) + device file upload (up to 5 photos with primary selector) uploaded to Supabase Storage and registered on /api/items/{itemId}/images.
+- MyListingsPage.jsx: Owner inventory management, inline edit modal, availability/quantity toggling, and backend-validated deletion with error feedback.
+- RentalRequestsPage.jsx: Lender KPI summary, borrower reliability/history, overlap conflict warnings (Time Slot Conflict), approve/reject controls, QrScannerHandoverModal.jsx (live QR scanning + 2 baseline pickup photos), AiReturnInspectionModal.jsx (Gemini Vision side-by-side analysis & re-run), quick verify/relist, ReportDamageModal.jsx, claim evidence/withdrawal actions, and overtime breakdown cards.
+
+D. Admin Console (/admin/*)
+- AdminLayout.jsx: Admin sidebar shell guarded by AdminRoute.
+- AdminDashboardPage.jsx: Open dispute KPIs, filter tabs (OPEN, UNDER_REVIEW, PENDING, DISPUTED, ALL), side-by-side owner/baseline/return/borrower photo strips, and inline resolution actions (APPROVED, PARTIALLY_APPROVED, REJECTED).
+- AdminClaimsPage.jsx & AdminClaimDetailPage.jsx: Filterable claims queue and single-claim detail view with UNDER_REVIEW transition, resolution form, payouts, and audit log timeline.
+- AdminPayoutsPage.jsx: Reconciliation KPIs (rentCollected, platformFeeCollected, depositsCollected, pendingPayoutTotal, sentPayoutTotal, openClaimsCount), PENDING vs SENT / AUTO INITIATED payout filter, and manual bank/UPI reference recording.
+
+E. Auth, Account, Profile & Shared UI
+- Auth & Landing: LandingPage.jsx, HomePage.jsx, LoginPage.jsx, RegisterPage.jsx, ForgotPasswordPage.jsx, ResetPasswordPage.jsx using PasswordStrengthChecklist.jsx and validators.js.
+- Profile & Notifications: ProfilePage.jsx (live Trust Score breakdown bar, earnings/spending summary, rental timeline, profile/city updates) and NotificationsPage.jsx.
+- Shared Navigation & UI: Navbar.jsx (mode switcher, dynamic role/Admin link, bell dropdown, pending-only Requests badge, actionable My Rentals badge), ThemeToggle.tsx, Footer.jsx, SkeletonLoader.jsx, CameraCaptureModal.jsx, ImageCaptureUploader.jsx.
+
+
+4. END-TO-END CORE WORKFLOWS
+----------------------------
+
+1. Listing an Item:
+   Lender switches to "lending" mode -> opens /add-product -> selects category/city via Nominatim (GET /api/locations/search) and uploads up to 5 device/camera photos to Supabase Storage -> POST /api/items creates the item and POST /api/items/{itemId}/images saves item_images (marking the primary thumbnail).
+
+2. Requesting a Rental:
+   Borrower switches to "renting" mode -> searches/filters on /products (GET /api/items/available) -> opens /products/:productId -> UI checks GET /api/items/{id}/booked-slots and GET /api/items/{id}/quote -> POST /api/bookings checks slot overlap & duplicate pending requests, sets dynamic deposit, saves REQUESTED booking, and notifies the lender.
+
+3. Approval & Razorpay Payment / Deposit Hold:
+   Lender opens /rental-requests (navbar Requests badge reflects REQUESTED/PENDING) and clicks Approve Request (PUT /api/bookings/{id}/approve) -> backend marks booking APPROVED, auto-rejects competing overlapping REQUESTED bookings if capacity is full, and notifies participants.
+   Borrower navigates from /my-rentals to /payment -> POST /api/payments/create-order builds server quote + Razorpay order -> Razorpay Checkout completes -> POST /api/payments/verify verifies HMAC signature, records Payment, sets booking to CONFIRMED, initializes depositStatus = "HELD" and heldDepositAmount = securityDeposit, decrements available quantity, and generates LENDLY-QR-...
+
+4. Pickup & Return:
+   Borrower shows QR via QrHandoverModal -> lender scans QR via QrScannerHandoverModal and captures 2 baseline photos (POST /api/bookings/{id}/verify-pickup) -> booking moves to IN_USE.
+   Borrower initiates return via MyRentalsPage (POST /api/returns with condition photos) -> ReturnService sets status RETURNED, runs BookingService.applyOvertimeCalculation(...) (evaluating returnedAt vs endTime + 15m grace period and computing overtimeMinutes, overtimeFee, deductedAmount, refundedAmount, overtimeBalanceDue), and triggers TrustScoreService recalculation (-5 pts if late).
+
+5. Deposit Release (Clean Return) vs. Damage Claim & Admin Settlement:
+   - Clean Return: Lender reviews return (optionally running Gemini Vision via POST /api/returns/{id}/ai-inspect in AiReturnInspectionModal) and calls PUT /api/bookings/{id}/complete-return -> BookingService verifies no open claim exists, marks COMPLETED, relists item if chosen, updates depositStatus (REFUNDED, PARTIALLY_DEDUCTED, or FORWARDED_TO_LENDER if overtime exhausted deposit), creates LENDER_RENT payout (rent + any overtime fee), and directly initiates BORROWER_DEPOSIT_REFUND (SENT, AUTO-RFD-<bookingId>) + mirrored REFUND payment without pre-refund admin approval.
+   - Damage Claim & Admin Dispute Resolution: If damaged, lender submits POST /api/damage-reports (DamageReportService inside @Transactional) -> sets claim PENDING, booking DAMAGE_CLAIMED, depositStatus = "ON_HOLD", and locks heldDepositAmount while blocking clean release (409 Conflict). Borrower can submit counter-response + evidence (POST /api/damage-reports/{id}/borrower-response -> UNDER_REVIEW), or lender may withdraw while PENDING. On /admin or /admin/claims/:claimId, admin executes POST /api/admin/claims/{id}/resolve (APPROVED, PARTIALLY_APPROVED, or REJECTED) -> clears hasClaim & heldDepositAmount, creates LENDER_RENT / LENDER_DAMAGE payouts, directly initiates BORROWER_DEPOSIT_REFUND for the remaining (or full) deposit, writes AdminAuditLog, and notifies both parties.

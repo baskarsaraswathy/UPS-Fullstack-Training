@@ -1,0 +1,10 @@
+target/
+.git
+.idea
+*.iml
+.env
+.env.*
+!.env.example
+*.csv
+*.pem
+*.key
