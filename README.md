@@ -167,6 +167,10 @@ Each folder represents the concepts covered during the training, along with sour
 | Day 38 | Cloud Networking Essentials – Internet History (Packet-Switching, TCP/IP, WWW), Data Flow, Encapsulation/De-encapsulation & 7-Layer OSI Model |
 | Day 39 | Project Lendly Backend Architecture – Item Management Workflows, Member Access Controls, Input Checks & Reliable API Responses |
 | Day 40 | Project Lendly Demo Presentation & Trainer Review – Live End-to-End Demonstration, Edge-Case Findings & System Refinements |
+| Day 41 | Project Lendly Pre-Deployment Polish – Environment Externalization, CORS Hardening, Global Error Handling & Local Production Builds |
+| Day 42 | Project Lendly Full-Stack Cloud Deployment – Production Hosting Across Supabase (PostgreSQL), Render/Railway (Spring Boot) & Vercel/Netlify (React) |
+| Day 43 | Project Lendly Live Smoke Testing & Monitoring – End-to-End HTTPS Verification, DevTools Network Audit, Uptime Pings & Handover Docs |
+| Day 44 | Project Lendly Final Presentation & Assessment – Delivered Final Capstone Presentation to the GIF Team and Completed Final Assessment |
 
 </details>
 
@@ -319,6 +323,10 @@ UPS-Fullstack-Training/
 ├── Day38-CloudNetworking-OSI/
 ├── Day39-Project-Lendly/
 ├── Day40/
+├── Day41/
+├── Day42/
+├── Day43/
+├── Day44/
 │
 └── README.md
 ```
